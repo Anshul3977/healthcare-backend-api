@@ -5,6 +5,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 import logging
 
 from .models import Patient, Doctor, PatientDoctorMapping
@@ -74,11 +75,12 @@ class UserLoginView(generics.GenericAPIView):
 
 
 class PatientViewSet(viewsets.ModelViewSet):
+    queryset = Patient.objects.all()
     serializer_class = PatientSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Patient.objects.filter(created_by=self.request.user)
+        return super().get_queryset().filter(created_by=self.request.user)
 
     def perform_create(self, serializer):
         patient = serializer.save(created_by=self.request.user)
@@ -101,12 +103,18 @@ class DoctorViewSet(viewsets.ModelViewSet):
 
 
 class PatientDoctorMappingViewSet(viewsets.ModelViewSet):
+    queryset = PatientDoctorMapping.objects.all()
     serializer_class = PatientDoctorMappingSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return PatientDoctorMapping.objects.filter(patient__created_by=self.request.user)
+        return super().get_queryset().filter(patient__created_by=self.request.user)
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter('patient_id', int, OpenApiParameter.PATH),
+        ]
+    )
     @action(detail=False, methods=['get'], url_path='patient/(?P<patient_id>[^/.]+)')
     def by_patient(self, request, patient_id=None):
         try:

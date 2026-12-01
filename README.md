@@ -37,8 +37,9 @@ A production-ready RESTful API backend for healthcare management built with Djan
 - 📝 **Logging System** - Rotating logs with configurable levels
 - 🧪 **Automated Testing** - Complete test suite with 20+ API calls
 - 📮 **Postman Collection** - Pre-configured collection with 15 endpoints
-- 🐳 **Docker Support** - Containerized development and production environments
-- 🚀 **Production Ready** - Deployment guides for Heroku, AWS, and Docker
+- 🐳 **Docker Support** - Slim production image and Docker Compose for local Postgres
+- 🚀 **Free-tier deploy** - Render free web service (Singapore, Docker) and Neon free Postgres
+- ❤️‍🩹 **Health check** - `GET /health` reports process and database status
 
 ---
 
@@ -48,12 +49,13 @@ A production-ready RESTful API backend for healthcare management built with Djan
 |------------|---------|
 | **Django 5.0.1** | Web framework |
 | **Django REST Framework 3.14.0** | API development |
-| **PostgreSQL 15** | Database |
+| **PostgreSQL 15** | Local database (Docker Compose) or Neon in production |
+| **SQLite** | Zero-setup local database and the Django test suite |
 | **SimpleJWT 5.3.1** | JWT authentication |
-| **drf-spectacular 0.29.0** | API documentation |
-| **Docker & Docker Compose** | Containerization |
-| **Gunicorn** | WSGI HTTP server |
-| **WhiteNoise** | Static file serving |
+| **drf-spectacular 0.29.0** | OpenAPI schema, Swagger UI, and ReDoc |
+| **Docker** | Production image used by Render |
+| **Gunicorn** | WSGI server, bound to `0.0.0.0:$PORT` |
+| **WhiteNoise** | Static files for admin and the browsable API when `DEBUG=false` |
 
 ---
 
@@ -61,15 +63,15 @@ A production-ready RESTful API backend for healthcare management built with Djan
 
 ### Prerequisites
 
-- Python 3.11+
-- Docker & Docker Compose
+- Python 3.12 (3.11+ works locally)
 - Git
+- Docker and Docker Compose, only if you want local Postgres instead of SQLite
 
 ### Installation
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/yourusername/healthcare-backend-api.git
+   git clone https://github.com/Anshul3977/healthcare-backend-api.git
    cd healthcare-backend-api
    ```
 
@@ -89,16 +91,21 @@ A production-ready RESTful API backend for healthcare management built with Djan
    pip install -r requirements.txt
    ```
 
-4. **Set up environment variables**
+4. **Choose a database**
+
+   **SQLite (no Docker).** Skip creating a `.env`, or leave `DATABASE_URL` and `DATABASE_NAME` empty. Django uses `db.sqlite3` in the project directory.
+
+   **Local Postgres.** The example env matches `docker-compose.yml`:
    ```bash
    cp .env.example .env
-   # Edit .env with your configuration
+   docker compose up -d
    ```
 
-5. **Start PostgreSQL database**
+5. **Start Postgres only if you chose it**
    ```bash
-   docker-compose up -d
+   docker compose ps
    ```
+   SQLite needs no extra process. The Compose file publishes Postgres on `localhost:5432`.
 
 6. **Run migrations**
    ```bash
@@ -118,6 +125,7 @@ A production-ready RESTful API backend for healthcare management built with Djan
 
 9. **Access the application**
    - API Root: http://127.0.0.1:8000/api/
+   - Health: http://127.0.0.1:8000/health
    - Swagger Docs: http://127.0.0.1:8000/api/docs/
    - ReDoc: http://127.0.0.1:8000/api/redoc/
    - Admin Panel: http://127.0.0.1:8000/admin/
@@ -162,41 +170,45 @@ healthcare-backend-api/
 │   ├── urls.py                 # API endpoint routing
 │   └── admin.py                # Django admin configuration
 │
-├── logs/                        # Application logs
-│   └── django.log              # Rotating log file
-│
-├── nginx/                       # Nginx configuration (production)
-│   └── nginx.conf              # Reverse proxy configuration
-│
+├── logs/                        # Local rotating logs (gitignored, off on Render)
 ├── manage.py                    # Django management script
 ├── requirements.txt             # Python dependencies
-├── docker-compose.yml           # Docker Compose for development
-├── docker-compose.prod.yml      # Docker Compose for production
-├── Dockerfile                   # Docker image definition
-├── .env                         # Environment variables (not in repo)
-├── .env.example                 # Environment variables template
-├── .gitignore                   # Git ignore rules
-├── Procfile                     # Heroku deployment
-├── runtime.txt                  # Python version for Heroku
-├── test_api.py                  # Automated API test suite
-├── Healthcare_API_Collection.json  # Postman collection
-├── DEPLOYMENT.md                # Deployment guide
-└── README.md                    # This file
+├── docker-compose.yml           # Local Postgres only
+├── Dockerfile                   # Slim production image
+├── entrypoint.sh                # migrate, then gunicorn on 0.0.0.0:$PORT
+├── render.yaml                  # Render free Blueprint (Singapore, Docker)
+├── .dockerignore
+├── .env                         # Local secrets (not in git)
+├── .env.example                 # Environment template
+├── test_api.py                  # Live HTTP script (needs a running server)
+├── Healthcare_API_Collection.json
+├── DEPLOYMENT.md
+└── README.md
 ```
 
 ---
 
 ## 🧪 Testing
 
-### Automated Test Suite
+### Django test suite
 
-Run the complete test suite that exercises all API endpoints:
+`python manage.py test` uses SQLite unless `DATABASE_URL` or `DATABASE_NAME` is set. `python-decouple` also reads a `.env` file in the project directory, so move that file aside when you want the SQLite suite and your `.env` points at Postgres.
+
+```bash
+python manage.py test
+```
+
+The suite covers `/health` (including a database outage, which still returns HTTP 200), Neon-style `DATABASE_URL` parsing (`sslmode=require`), the local SQLite and discrete Postgres configuration, and Swagger, ReDoc, and the OpenAPI schema with production settings (`DEBUG=false`, HTTPS behind a proxy).
+
+### Live API script
+
+With the server already running, this script registers a user and creates sample patients, doctors, and assignments:
 
 ```bash
 python test_api.py
 ```
 
-**Test Coverage:**
+**Script coverage:**
 - ✅ User registration
 - ✅ User login (JWT)
 - ✅ Create 5 patients
@@ -225,29 +237,90 @@ Login with admin credentials to test endpoints directly.
 
 ## 🚀 Deployment
 
-This project includes production-ready deployment configurations for:
+The repository is set up for a zero-cost deploy: a **Render free** web service in **Singapore**, built with **Docker**, and a **Neon free** Postgres database you create yourself. Nothing in this repo is a live URL or a database password. Render assigns `https://<service-name>.onrender.com` only after you apply the Blueprint.
 
-### 1. **Heroku** (Platform as a Service)
-   - Automated with `Procfile`
-   - PostgreSQL add-on integration
-   - One-click deployment
-   - [See DEPLOYMENT.md](DEPLOYMENT.md#option-1--heroku-with-postgresql-add-on)
+`render.yaml` declares:
 
-### 2. **AWS EC2 + RDS** (Infrastructure as a Service)
-   - EC2 for application server
-   - RDS for managed PostgreSQL
-   - Nginx reverse proxy
-   - SSL with Let's Encrypt
-   - [See DEPLOYMENT.md](DEPLOYMENT.md#option-2--aws-ec2-with-rds-postgresql)
+| Setting | Value |
+|---------|--------|
+| Plan | `free` (0.1 CPU, 512 MB; spins down after 15 minutes without requests) |
+| Region | `singapore` |
+| Runtime | `docker` (the repo `Dockerfile`) |
+| Health check | `GET /health` |
+| `DATABASE_URL` | `sync: false` — paste the Neon string in the Dashboard |
+| `SECRET_KEY` | `generateValue: true` — Render generates it |
+| `DEBUG` | `False` |
+| `ALLOWED_HOSTS` | `.onrender.com` (the app also trusts `RENDER_EXTERNAL_HOSTNAME`) |
 
-### 3. **Docker** (Container-based)
-   - Multi-stage builds
-   - Docker Compose orchestration
-   - Nginx reverse proxy
-   - Production optimized
-   - [See DEPLOYMENT.md](DEPLOYMENT.md#option-3--docker-production-setup)
+Free web services have no SSH shell and no persistent disk. Migrations run from `entrypoint.sh` on every boot (`migrate`, then gunicorn on `0.0.0.0:${PORT:-8000}`). Create an admin user from your laptop against the same Neon URL; do not expect `render ssh` on the free plan.
 
-**📖 Full deployment guide:** [DEPLOYMENT.md](DEPLOYMENT.md)
+### 1. Create a Neon database (free)
+
+1. In the [Neon console](https://console.neon.tech), create a project on the Free plan.
+2. Pick a region close to Render Singapore, such as AWS Asia Pacific (Singapore) / `ap-southeast-1`.
+3. Copy the **direct** connection string. The hostname must **not** contain `-pooler`. Pooled connections go through PgBouncer in transaction mode, which breaks Django migrations and server-side cursors.
+4. The string must include `sslmode=require`. Neon usually adds it. If it does not, append `?sslmode=require` (or `&sslmode=require` when a query string is already present). The app also forces `sslmode=require` for any `*.neon.tech` host.
+5. Leave the string out of git. `.env` is gitignored.
+
+Example shape (placeholders only):
+
+```text
+postgresql://USER:PASSWORD@ep-example.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+```
+
+Neon free compute suspends after a few minutes of idle time. The first query after that takes longer while the compute wakes. `/health` still returns HTTP 200 and sets `"database": "unavailable"` if the ping does not succeed within 3 seconds.
+
+### 2. Apply the Render Blueprint
+
+The Blueprint file has to be on the Git branch you connect. After this branch is merged, that branch is `main`.
+
+1. Push the branch that contains `render.yaml` and `Dockerfile`.
+2. Open Render's Blueprint create page for this repository: <https://dashboard.render.com/blueprint/new?repo=https://github.com/Anshul3977/healthcare-backend-api>
+3. Choose the branch that contains `render.yaml`.
+4. When Render prompts for `DATABASE_URL`, paste the Neon direct string. Do not commit it. `SECRET_KEY`, `DEBUG`, and `ALLOWED_HOSTS` are already set by the Blueprint.
+5. Apply the Blueprint and wait until the service is live. The first boot runs migrations before gunicorn listens.
+
+Then check, substituting the hostname Render shows in the Dashboard:
+
+```bash
+curl -sS "https://<your-service>.onrender.com/health"
+curl -sS -o /dev/null -w "%{http_code}\n" "https://<your-service>.onrender.com/api/docs/"
+curl -sS -o /dev/null -w "%{http_code}\n" "https://<your-service>.onrender.com/api/schema/"
+```
+
+`/health` returns JSON `{"status":"ok","database":"ok"}` when Postgres answers. Swagger UI is `/api/docs/`, ReDoc is `/api/redoc/`, and the schema is `/api/schema/`. Those pages are public when `DEBUG=false`. Swagger and ReDoc load their JavaScript from a CDN. The browsable API and Django admin use WhiteNoise and the static files collected in the image.
+
+Create a superuser from your machine (free instances have no shell):
+
+```bash
+DATABASE_URL='postgresql://USER:PASSWORD@ep-example.ap-southeast-1.aws.neon.tech/neondb?sslmode=require' \
+  python manage.py createsuperuser
+```
+
+API users can also self-register at `POST /api/auth/register/`.
+
+### Free-tier limits worth knowing
+
+- Render free web services spin down after 15 minutes without inbound traffic. The next request waits about a minute while the container starts, then the entrypoint migrates and boots gunicorn.
+- Render free includes 750 instance hours per workspace per month. There is no shell, no persistent disk, and no scale-out. Local files, including SQLite, disappear on restart. Production data belongs in Neon.
+- Neon free suspends the compute when it is idle and can suspend the project for the rest of the month if CU-hours or network transfer run out. Data is kept; connections fail until the quota resets or the plan is changed.
+- Use the direct Neon URL in `DATABASE_URL`. A `-pooler` host is tolerated for short app queries (connections are not reused), but this service runs migrations on that same URL at startup.
+
+### Other deployment notes
+
+`DEPLOYMENT.md` still describes Heroku, EC2, and a longer Docker Compose layout. The image Render builds is the `Dockerfile` in the repository root, not a second Dockerfile from that guide.
+
+**Local production-mode check** (SQLite, no Neon required):
+
+```bash
+SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
+DEBUG=False \
+ALLOWED_HOSTS=localhost,127.0.0.1 \
+LOG_TO_FILE=false \
+gunicorn healthcare_backend.wsgi:application --bind 0.0.0.0:8000
+```
+
+Do not set `DATABASE_URL` for that local check. The container entrypoint refuses to boot when `DEBUG` is false and both `DATABASE_URL` and `DATABASE_NAME` are missing, so an accidental Render deploy cannot fall back to an ephemeral SQLite file. A local Postgres `DATABASE_NAME` is still accepted.
 
 ---
 
@@ -256,23 +329,33 @@ This project includes production-ready deployment configurations for:
 Create a `.env` file in the project root with the following variables:
 
 ```bash
-# Django Configuration
 SECRET_KEY=your-secret-key-here
 DEBUG=True
 ALLOWED_HOSTS=localhost,127.0.0.1
 
-# Database Configuration
+# Set DATABASE_URL to override the discrete variables (Neon or any Postgres).
+# DATABASE_URL=postgresql://USER:PASSWORD@ep-example.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+
 DATABASE_NAME=healthcare_db
 DATABASE_USER=healthcare_user
-DATABASE_PASSWORD=your-password-here
+DATABASE_PASSWORD=healthcare_pass123
 DATABASE_HOST=localhost
 DATABASE_PORT=5432
 
-# CORS Configuration (optional)
-CORS_ALLOWED_ORIGINS=http://localhost:3000
+# CORS_ALLOWED_ORIGINS=http://localhost:3000
 ```
 
-**⚠️ Security Note:** Never commit `.env` to version control. Use `.env.example` as a template.
+| Variable | Local | Render |
+|----------|--------|--------|
+| `SECRET_KEY` | Any dev value while `DEBUG=true` | Generated by the Blueprint. Required when `DEBUG=false` |
+| `DEBUG` | `True` | `False` |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` (or `*` while debugging) | `.onrender.com` |
+| `DATABASE_URL` | Unset, unless you point at Neon | Neon direct URL, `sslmode=require`, not committed |
+| `DATABASE_NAME` / `USER` / `PASSWORD` / `HOST` / `PORT` | Docker Compose Postgres. Leave `DATABASE_NAME` empty for SQLite | Unset when `DATABASE_URL` is set |
+| `CORS_ALLOWED_ORIGINS` | Optional comma-separated list. Unset allows every origin | Same |
+| `LOG_TO_FILE` | `true` by default (writes `logs/django.log`) | `false` (logs go to stdout) |
+
+**Security:** Never commit `.env` or a Neon URL. `.env.example` is the template. `change-me` and the built-in development `SECRET_KEY` are rejected when `DEBUG=false`.
 
 ---
 
@@ -284,6 +367,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:3000
 |--------|----------|-------------|---------------|
 | POST | `/api/auth/register/` | Register new user | ❌ |
 | POST | `/api/auth/login/` | Login and get JWT tokens | ❌ |
+| GET | `/health` | Process and database status (`200` JSON) | ❌ |
 
 ### Patients
 

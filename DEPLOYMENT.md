@@ -9,6 +9,7 @@ Production deployment instructions for the **Healthcare Backend** Django REST AP
 - [Prerequisites](#prerequisites)
 - [Environment Variables](#environment-variables)
 - [Security Checklist](#security-checklist)
+- [Option 0 — Render free + Neon free (supported path)](#option-0--render-free--neon-free-supported-path)
 - [Option 1 — Heroku (with PostgreSQL Add-on)](#option-1--heroku-with-postgresql-add-on)
 - [Option 2 — AWS EC2 (with RDS PostgreSQL)](#option-2--aws-ec2-with-rds-postgresql)
 - [Option 3 — Docker Production Setup](#option-3--docker-production-setup)
@@ -42,12 +43,18 @@ DEBUG=False
 ALLOWED_HOSTS=yourdomain.com,www.yourdomain.com
 
 # ── Database ─────────────────────────────────────────────
+# Preferred for Neon and Render. Direct hostname, sslmode=require.
+# DATABASE_URL=postgresql://USER:PASSWORD@ep-example.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+
+# Used only when DATABASE_URL is unset (local Postgres or RDS).
 DATABASE_NAME=healthcare_db
 DATABASE_USER=healthcare_user
 DATABASE_PASSWORD=<strong-random-password>
 DATABASE_HOST=<db-host>          # localhost, RDS endpoint, or docker service name
 DATABASE_PORT=5432
 ```
+
+`DATABASE_URL` replaces the discrete `DATABASE_*` variables. A `*.neon.tech` host is opened with `sslmode=require` even if the query string omits it. Leave both `DATABASE_URL` and `DATABASE_NAME` empty to use SQLite for local development and tests.
 
 ### Generating a Secure `SECRET_KEY`
 
@@ -59,7 +66,9 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 
 ## Security Checklist
 
-Before deploying to production, apply these changes to `healthcare_backend/settings.py`:
+`healthcare_backend/settings.py` already applies the production behavior below: `DEBUG` defaults to false on Render, `ALLOWED_HOSTS` is parsed from the environment, WhiteNoise serves collected static files, and HTTPS settings turn on when `DEBUG` is false. `SECURE_SSL_REDIRECT` is on in production, with `/health` exempt, because Render's health checker calls the container over plain HTTP while client traffic arrives with `X-Forwarded-Proto: https`.
+
+The snippets in this section describe that behavior. They are not a second copy to paste over the current settings.
 
 ### 1. Update `settings.py` for Production
 
@@ -93,9 +102,9 @@ CORS_ALLOWED_ORIGINS = config(
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 ```
 
-### 2. Add Production Dependencies
+### 2. Production dependencies
 
-Add these to `requirements.txt`:
+These packages are already pinned in `requirements.txt`:
 
 ```
 gunicorn==21.2.0
@@ -116,6 +125,43 @@ MIDDLEWARE = [
 ```
 
 ---
+
+## Option 0 — Render free + Neon free (supported path)
+
+This is the deployment the repository is built for. It does not create any live service by itself.
+
+- `Dockerfile` — Python 3.12 slim, multi-stage. Installs `requirements.txt`, runs `collectstatic --noinput`, then starts as a non-root user through `entrypoint.sh`.
+- `entrypoint.sh` — runs `python manage.py migrate --noinput`, then `exec gunicorn` bound to `0.0.0.0:${PORT:-8000}`. When `DEBUG` is false, it exits unless `DATABASE_URL` or `DATABASE_NAME` is set, so the container cannot silently use SQLite on Render's ephemeral disk. Render sets `DATABASE_URL` and does not set `DATABASE_NAME`.
+- `render.yaml` — web service, `plan: free`, `region: singapore`, `runtime: docker`, `healthCheckPath: /health`. `DATABASE_URL` is `sync: false`. `SECRET_KEY` uses `generateValue: true`. `DEBUG` is `False`. `ALLOWED_HOSTS` is `.onrender.com`.
+
+Render free web services cannot use `preDeployCommand` (paid plans only), so migrations run in the entrypoint instead. Free instances also have no shell and no persistent disk, and they spin down after 15 minutes without requests.
+
+### Neon
+
+1. Create a Free project in the Neon console and choose a region near Singapore (AWS `ap-southeast-1`).
+2. Copy the **direct** connection string (hostname without `-pooler`) and keep `sslmode=require`.
+3. Paste that string into `DATABASE_URL` when Render prompts for it during Blueprint creation. Do not commit it.
+
+Use the direct URL for this service because the same variable is used for migrations at boot. A pooled URL is accepted for short queries (`CONN_MAX_AGE=0`, server-side cursors disabled) but is the wrong default here.
+
+`GET /health` returns HTTP 200 JSON:
+
+```json
+{"status": "ok", "database": "ok"}
+```
+
+If the database ping fails, the status stays 200 and the body is `{"status": "degraded", "database": "unavailable"}`. That keeps a waking Neon compute from failing the Render health check. The Postgres ping uses a 3 second connect timeout.
+
+Swagger UI (`/api/docs/`), ReDoc (`/api/redoc/`), and the OpenAPI schema (`/api/schema/`) are public when `DEBUG=false`. Their UI assets come from a CDN. Admin and the DRF browsable API use WhiteNoise.
+
+Step-by-step Dashboard instructions, including the Blueprint link, are in the README deployment section. This guide does not publish a live hostname; Render shows the `onrender.com` hostname after the service exists.
+
+Create a superuser from a machine that can reach Neon, not from a free Render shell:
+
+```bash
+DATABASE_URL='postgresql://USER:PASSWORD@ep-example.ap-southeast-1.aws.neon.tech/neondb?sslmode=require' \
+  python manage.py createsuperuser
+```
 
 ## Option 1 — Heroku (with PostgreSQL Add-on)
 
@@ -355,56 +401,11 @@ sudo certbot --nginx -d yourdomain.com
 
 ## Option 3 — Docker Production Setup
 
-### Step 1: Create `Dockerfile`
+### Step 1: Use the repository `Dockerfile`
 
-Create `Dockerfile` in the project root:
+The production image is already `Dockerfile` at the repository root, with `entrypoint.sh` and `.dockerignore`. Do not replace it with a second Dockerfile that binds only port 8000 or that health-checks `/api/docs/`.
 
-```dockerfile
-# ── Build stage ──────────────────────────────────────────
-FROM python:3.11-slim AS builder
-
-WORKDIR /app
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends gcc libpq-dev && \
-    rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
-
-# ── Runtime stage ────────────────────────────────────────
-FROM python:3.11-slim
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-
-WORKDIR /app
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends libpq5 curl && \
-    rm -rf /var/lib/apt/lists/* && \
-    groupadd -r django && useradd -r -g django django
-
-COPY --from=builder /install /usr/local
-COPY . .
-
-RUN python manage.py collectstatic --noinput 2>/dev/null || true && \
-    chown -R django:django /app
-
-USER django
-
-EXPOSE 8000
-
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD curl -f http://localhost:8000/api/docs/ || exit 1
-
-CMD ["gunicorn", "healthcare_backend.wsgi:application", \
-     "--bind", "0.0.0.0:8000", \
-     "--workers", "3", \
-     "--timeout", "120", \
-     "--access-logfile", "-", \
-     "--error-logfile", "-"]
-```
+The image installs dependencies in a builder stage, runs `collectstatic --noinput`, and starts `entrypoint.sh` (migrate, then gunicorn on `0.0.0.0:${PORT:-8000}`). Render's health check path is `/health`.
 
 ### Step 2: Create `docker-compose.prod.yml`
 
@@ -587,6 +588,7 @@ Run these checks after every deployment:
 
 ```bash
 # 1. Verify the application is running
+curl -sS https://yourdomain.com/health
 curl -s https://yourdomain.com/api/docs/ | head -20
 
 # 2. Check health via API schema endpoint

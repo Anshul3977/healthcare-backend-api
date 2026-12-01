@@ -6,7 +6,12 @@ from drf_spectacular.views import (
     SpectacularRedocView,
 )
 
+from healthcare_backend.health import HealthSlashView, HealthView
+
 urlpatterns = [
+    # Exact /health (no redirect) is what Render's healthCheckPath calls.
+    path('health', HealthView.as_view(), name='health'),
+    path('health/', HealthSlashView.as_view(), name='health-slash'),
     path('admin/', admin.site.urls),
     path('api/', include('core.urls')),
 

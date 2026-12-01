@@ -125,122 +125,127 @@ ASSIGNMENTS = [
     (4, 2, "Spine consultation"),
 ]
 
-# ══════════════════════════════════════════════════════════════════════
-#  Main test flow
-# ══════════════════════════════════════════════════════════════════════
+def main():
+    # ══════════════════════════════════════════════════════════════════════
+    #  Main test flow
+    # ══════════════════════════════════════════════════════════════════════
 
-# unique email so re-runs don't collide
-EMAIL = f"testuser_{random.randint(1000,9999)}@test.com"
+    # unique email so re-runs don't collide
+    EMAIL = f"testuser_{random.randint(1000,9999)}@test.com"
 
-section("1. Register user")
-status, body = api_call("POST", f"{API}/auth/register/", {
-    "name": "Test User", "email": EMAIL,
-    "password": "Test123!", "password2": "Test123!"
-})
-report("Register", status, body)
+    section("1. Register user")
+    status, body = api_call("POST", f"{API}/auth/register/", {
+        "name": "Test User", "email": EMAIL,
+        "password": "Test123!", "password2": "Test123!"
+    })
+    report("Register", status, body)
 
-section("2. Login")
-status, body = api_call("POST", f"{API}/auth/login/", {
-    "email": EMAIL, "password": "Test123!"
-})
-report("Login", status, body)
-TOKEN = body.get("tokens", {}).get("access", "")
-if not TOKEN:
-    print("⚠️  No token — aborting"); sys.exit(1)
-print(f"🔑  Token saved (first 40 chars): {TOKEN[:40]}…")
+    section("2. Login")
+    status, body = api_call("POST", f"{API}/auth/login/", {
+        "email": EMAIL, "password": "Test123!"
+    })
+    report("Login", status, body)
+    TOKEN = body.get("tokens", {}).get("access", "")
+    if not TOKEN:
+        print("⚠️  No token — aborting"); sys.exit(1)
+    print(f"🔑  Token saved (first 40 chars): {TOKEN[:40]}…")
 
-# ── Create patients ──────────────────────────────────────────────────
+    # ── Create patients ──────────────────────────────────────────────────
 
-section("3. Create 5 patients")
-patient_ids = []
-for p in PATIENTS:
-    status, body = api_call("POST", f"{API}/patients/", p, token=TOKEN)
-    ok = report(f"Patient: {p['first_name']} {p['last_name']}", status, body, verbose=False)
-    if ok:
-        patient_ids.append(body["id"])
-        print(f"   📋  ID = {body['id']}")
-    else:
-        patient_ids.append(None)
-        print(f"   ⚠️  Response: {body}")
+    section("3. Create 5 patients")
+    patient_ids = []
+    for p in PATIENTS:
+        status, body = api_call("POST", f"{API}/patients/", p, token=TOKEN)
+        ok = report(f"Patient: {p['first_name']} {p['last_name']}", status, body, verbose=False)
+        if ok:
+            patient_ids.append(body["id"])
+            print(f"   📋  ID = {body['id']}")
+        else:
+            patient_ids.append(None)
+            print(f"   ⚠️  Response: {body}")
 
-# ── Create doctors ───────────────────────────────────────────────────
+    # ── Create doctors ───────────────────────────────────────────────────
 
-section("4. Create 3 doctors")
-doctor_ids = []
-for d in DOCTORS:
-    status, body = api_call("POST", f"{API}/doctors/", d, token=TOKEN)
-    ok = report(f"Doctor: Dr. {d['first_name']} {d['last_name']} ({d['specialization']})", status, body, verbose=False)
-    if ok:
-        doctor_ids.append(body["id"])
-        print(f"   🩺  ID = {body['id']}")
-    else:
-        doctor_ids.append(None)
-        print(f"   ⚠️  Response: {body}")
+    section("4. Create 3 doctors")
+    doctor_ids = []
+    for d in DOCTORS:
+        status, body = api_call("POST", f"{API}/doctors/", d, token=TOKEN)
+        ok = report(f"Doctor: Dr. {d['first_name']} {d['last_name']} ({d['specialization']})", status, body, verbose=False)
+        if ok:
+            doctor_ids.append(body["id"])
+            print(f"   🩺  ID = {body['id']}")
+        else:
+            doctor_ids.append(None)
+            print(f"   ⚠️  Response: {body}")
 
-# ── Create mappings ──────────────────────────────────────────────────
+    # ── Create mappings ──────────────────────────────────────────────────
 
-section("5. Assign doctors to patients (10 mappings)")
-mapping_ids = []
-for pi, di, notes in ASSIGNMENTS:
-    pid = patient_ids[pi]
-    did = doctor_ids[di]
-    if pid is None or did is None:
-        print(f"   ⚠️  Skipped — missing patient or doctor")
-        continue
-    status, body = api_call("POST", f"{API}/mappings/", {
-        "patient": pid, "doctor": did, "notes": notes
-    }, token=TOKEN)
-    pname = f"{PATIENTS[pi]['first_name']} {PATIENTS[pi]['last_name']}"
-    dname = f"Dr. {DOCTORS[di]['first_name']} {DOCTORS[di]['last_name']}"
-    ok = report(f"{pname} → {dname}", status, body, verbose=False)
-    if ok:
-        mapping_ids.append(body["id"])
-    else:
-        print(f"   ⚠️  {body}")
+    section("5. Assign doctors to patients (10 mappings)")
+    mapping_ids = []
+    for pi, di, notes in ASSIGNMENTS:
+        pid = patient_ids[pi]
+        did = doctor_ids[di]
+        if pid is None or did is None:
+            print(f"   ⚠️  Skipped — missing patient or doctor")
+            continue
+        status, body = api_call("POST", f"{API}/mappings/", {
+            "patient": pid, "doctor": did, "notes": notes
+        }, token=TOKEN)
+        pname = f"{PATIENTS[pi]['first_name']} {PATIENTS[pi]['last_name']}"
+        dname = f"Dr. {DOCTORS[di]['first_name']} {DOCTORS[di]['last_name']}"
+        ok = report(f"{pname} → {dname}", status, body, verbose=False)
+        if ok:
+            mapping_ids.append(body["id"])
+        else:
+            print(f"   ⚠️  {body}")
 
-# ── List patients ────────────────────────────────────────────────────
+    # ── List patients ────────────────────────────────────────────────────
 
-section("6. List all patients")
-status, body = api_call("GET", f"{API}/patients/", token=TOKEN)
-report("List Patients", status, body, verbose=False)
-results = body.get("results", [])
-print(f"   Total patients returned: {len(results)}")
+    section("6. List all patients")
+    status, body = api_call("GET", f"{API}/patients/", token=TOKEN)
+    report("List Patients", status, body, verbose=False)
+    results = body.get("results", [])
+    print(f"   Total patients returned: {len(results)}")
 
-# ── Get doctors for each patient ─────────────────────────────────────
+    # ── Get doctors for each patient ─────────────────────────────────────
 
-section("7. Doctors assigned to each patient")
-for i, pid in enumerate(patient_ids):
-    if pid is None:
-        continue
-    status, body = api_call("GET", f"{API}/mappings/patient/{pid}/", token=TOKEN)
-    pname = f"{PATIENTS[i]['first_name']} {PATIENTS[i]['last_name']}"
-    docs = body.get("doctors", [])
-    doc_names = [d.get("doctor_name", "?") for d in docs]
-    print(f"   📋  {pname} (ID {pid}) → {', '.join(doc_names) if doc_names else 'none'}")
+    section("7. Doctors assigned to each patient")
+    for i, pid in enumerate(patient_ids):
+        if pid is None:
+            continue
+        status, body = api_call("GET", f"{API}/mappings/patient/{pid}/", token=TOKEN)
+        pname = f"{PATIENTS[i]['first_name']} {PATIENTS[i]['last_name']}"
+        docs = body.get("doctors", [])
+        doc_names = [d.get("doctor_name", "?") for d in docs]
+        print(f"   📋  {pname} (ID {pid}) → {', '.join(doc_names) if doc_names else 'none'}")
 
-# ══════════════════════════════════════════════════════════════════════
-#  Summary Table
-# ══════════════════════════════════════════════════════════════════════
+    # ══════════════════════════════════════════════════════════════════════
+    #  Summary Table
+    # ══════════════════════════════════════════════════════════════════════
 
-section("Summary Table")
+    section("Summary Table")
 
-# Column widths
-W_PAT  = 20
-W_DOC  = 35
-W_NOTE = 30
+    # Column widths
+    W_PAT  = 20
+    W_DOC  = 35
+    W_NOTE = 30
 
-hdr = f"{'Patient':<{W_PAT}} │ {'Doctor':<{W_DOC}} │ {'Notes':<{W_NOTE}}"
-sep = f"{'─'*W_PAT}─┼─{'─'*W_DOC}─┼─{'─'*W_NOTE}"
-print(hdr)
-print(sep)
+    hdr = f"{'Patient':<{W_PAT}} │ {'Doctor':<{W_DOC}} │ {'Notes':<{W_NOTE}}"
+    sep = f"{'─'*W_PAT}─┼─{'─'*W_DOC}─┼─{'─'*W_NOTE}"
+    print(hdr)
+    print(sep)
 
-for pi, di, notes in ASSIGNMENTS:
-    pid = patient_ids[pi]
-    did = doctor_ids[di]
-    if pid is None or did is None:
-        continue
-    pname = f"{PATIENTS[pi]['first_name']} {PATIENTS[pi]['last_name']}"
-    dname = f"Dr. {DOCTORS[di]['first_name']} {DOCTORS[di]['last_name']} ({DOCTORS[di]['specialization'][:10]})"
-    print(f"{pname:<{W_PAT}} │ {dname:<{W_DOC}} │ {notes:<{W_NOTE}}")
+    for pi, di, notes in ASSIGNMENTS:
+        pid = patient_ids[pi]
+        did = doctor_ids[di]
+        if pid is None or did is None:
+            continue
+        pname = f"{PATIENTS[pi]['first_name']} {PATIENTS[pi]['last_name']}"
+        dname = f"Dr. {DOCTORS[di]['first_name']} {DOCTORS[di]['last_name']} ({DOCTORS[di]['specialization'][:10]})"
+        print(f"{pname:<{W_PAT}} │ {dname:<{W_DOC}} │ {notes:<{W_NOTE}}")
 
-print(f"\n✅  Done — {len(patient_ids)} patients, {len(doctor_ids)} doctors, {len(mapping_ids)} mappings created.")
+    print(f"\n✅  Done — {len(patient_ids)} patients, {len(doctor_ids)} doctors, {len(mapping_ids)} mappings created.")
+
+
+if __name__ == '__main__':
+    main()
